@@ -24,6 +24,8 @@ main{max-width:1180px;margin:auto;padding:10px 24px 40px}
 /* football */
 .fb-wrap{position:relative;max-width:960px;margin:auto}.fb-wrap canvas{width:100%;display:block;border-radius:16px;border:2px solid var(--line);background:#14161d}
 .fb-ui{position:absolute;inset:0;pointer-events:none;display:flex;align-items:center;justify-content:center}
+.fb-menu{max-height:calc(100% - 16px);overflow:auto}.fb-call{max-height:calc(100% - 16px);overflow:auto}
+@media (max-width:640px){.fb-menu,.fb-call{padding:12px;gap:8px}.fb-menu h2{font-size:24px}.fb-row b{width:auto}.fb-help{font-size:11px}.fb-plays button{width:46%;padding:6px}.fb-plays small{display:none}.cs-row>b{width:100%;text-align:center}}
 .fb-menu,.fb-call{pointer-events:auto;background:rgba(8,10,18,.9);border:1px solid var(--line);border-radius:18px;padding:20px 24px;text-align:center;max-width:94%;display:flex;flex-direction:column;gap:12px;align-items:center}
 .fb-menu h2{margin:0;font:900 italic clamp(28px,5vw,46px) Inter;color:#fff;text-shadow:0 4px 0 #2f6fe0}
 .fb-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center}.fb-row b{width:100px;text-align:right;color:var(--dim)}
@@ -40,25 +42,26 @@ main{max-width:1180px;margin:auto;padding:10px 24px 40px}
 .cs-opt{font:700 14px Inter;background:#0f1224;color:var(--text);border:2px solid var(--line);border-radius:10px;padding:9px 14px;cursor:pointer}.cs-opt.on{border-color:var(--a);background:#2a2f55}
 .cs-tcs{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:560px}.cs-tc{width:96px;display:flex;flex-direction:column;align-items:center;background:#0f1224;color:var(--text);border:2px solid var(--line);border-radius:10px;padding:8px;cursor:pointer;font:inherit}
 .cs-tc b{font-size:16px}.cs-tc small{color:var(--dim);font-size:11px}.cs-tc.on{border-color:var(--a);background:#2a2f55}
-.cs-wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;align-items:flex-start}
-.cs-side{width:min(600px,94vw);display:flex;flex-direction:column;gap:8px}
-.cs-player{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-height:50px}
-.cs-dot{width:14px;height:14px;border-radius:50%;border:2px solid #888}.cs-dot.w{background:#fff}.cs-dot.b{background:#111}
-.cs-cap{flex:1;font-size:18px;letter-spacing:-3px;color:#cfd3e6;font-family:'Segoe UI Symbol','Noto Sans Symbols 2','DejaVu Sans',sans-serif}.cs-cap.bk{color:#111;text-shadow:0 0 1px #fff}
-.cs-clock{font:800 24px 'Courier New',monospace;background:#0b0d18;border-radius:8px;padding:4px 12px;min-width:104px;text-align:right;color:#8a90b8}.cs-clock.on{background:#f2f2f2;color:#111}.cs-clock.on.low{background:#ff4d6d;color:#fff}
-.cs-board{position:relative;display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;border-radius:8px;overflow:hidden;border:4px solid #3a2a1e;user-select:none;touch-action:none}
-.cs-sq{position:relative;display:grid;place-items:center}.cs-sq.lt{background:#eed9b6}.cs-sq.dk{background:#b0835f}
-.cs-sq.last::before{content:'';position:absolute;inset:0;background:rgba(255,214,60,.42)}.cs-sq.sel::before{content:'';position:absolute;inset:0;background:rgba(80,180,255,.45)}
-.cs-sq.chk::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,rgba(255,40,40,.9),rgba(255,40,40,0) 75%)}
-.cs-sq.dot::after{content:'';position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(0,0,0,.25)}.cs-sq.cap::after{content:'';position:absolute;inset:4%;border-radius:50%;border:5px solid rgba(0,0,0,.25)}
-.cs-sq i{position:absolute;font:800 11px Inter;font-style:normal;opacity:.65;pointer-events:none}.cs-sq i.rk{top:3px;left:4px}.cs-sq i.fl{bottom:2px;right:5px}.cs-sq.lt i{color:#b0835f}.cs-sq.dk i{color:#eed9b6}
-.pc{position:relative;z-index:1;font-size:min(60px,9vw);line-height:1;cursor:grab;font-family:'Segoe UI Symbol','Noto Sans Symbols 2','DejaVu Sans',sans-serif}
-.pc.w{color:#fff;text-shadow:0 0 2px #000,0 0 1px #000,0 2px 3px rgba(0,0,0,.6)}.pc.b{color:#1a1a1a;text-shadow:0 0 1px rgba(255,255,255,.6),0 2px 3px rgba(0,0,0,.4)}
-.pc.ghost{opacity:.3}.pc.fly{position:fixed;z-index:1000;pointer-events:none;display:grid;place-items:center}
-.cs-promo{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;gap:10px;z-index:5}.cs-promo button{width:72px;height:72px;border-radius:12px;border:3px solid var(--a);background:#eed9b6;cursor:pointer}
-.cs-panel{width:min(320px,94vw);display:flex;flex-direction:column;gap:10px}
+.cs-wrap{--bs:min(600px,calc(100vw - 40px),calc(100vh - 250px));display:flex;gap:18px;flex-wrap:wrap;justify-content:center;align-items:flex-start}
+.cs-side{width:max(300px,var(--bs));max-width:calc(100vw - 40px);display:flex;flex-direction:column;gap:8px;flex:none}
+.cs-player{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 10px;min-height:48px}
+.cs-player b{white-space:nowrap}
+.cs-dot{width:14px;height:14px;border-radius:50%;border:2px solid #888;flex:none}.cs-dot.w{background:#fff}.cs-dot.b{background:#111}
+.cs-cap{flex:1;display:flex;align-items:center;flex-wrap:wrap;min-width:0}.cs-cap .pcs{width:20px;height:20px;margin-right:-6px}.cs-cap em{font-style:normal;font-weight:800;color:var(--dim);margin-left:10px;font-size:13px}
+.cs-clock{font:800 24px 'Courier New',monospace;background:#0b0d18;border-radius:8px;padding:4px 12px;min-width:104px;text-align:right;color:#8a90b8;flex:none}.cs-clock.on{background:#f2f2f2;color:#111}.cs-clock.on.low{background:#ff4d6d;color:#fff}
+.cs-board{--lt:#eed9b6;--dk:#b0835f;position:relative;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1/1;border-radius:6px;overflow:hidden;user-select:none;touch-action:none;box-shadow:0 0 0 6px #2a1f17,0 0 0 8px #120c08,0 14px 40px rgba(0,0,0,.55);margin:8px 0}
+.cs-sq{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;overflow:visible}.cs-sq.lt{background:var(--lt)}.cs-sq.dk{background:var(--dk)}
+.cs-sq.last::before{content:'';position:absolute;inset:0;background:rgba(255,220,60,.45)}.cs-sq.sel::before{content:'';position:absolute;inset:0;background:rgba(255,220,60,.65)}
+.cs-sq.chk::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,rgba(255,30,30,.95) 0,rgba(255,30,30,.55) 45%,rgba(255,30,30,0) 75%)}
+.cs-sq.dot::after{content:'';position:absolute;width:28%;height:28%;border-radius:50%;background:rgba(20,20,20,.28);z-index:2;pointer-events:none}.cs-sq.cap::after{content:'';position:absolute;inset:3%;border-radius:50%;border:6px solid rgba(20,20,20,.28);z-index:2;pointer-events:none}
+.cs-sq:hover.dot::after{background:rgba(20,20,20,.45)}
+.cs-sq i{position:absolute;font:800 clamp(9px,1.6vw,12px) Inter;font-style:normal;pointer-events:none;z-index:1}.cs-sq i.rk{top:3px;left:4px}.cs-sq i.fl{bottom:2px;right:5px}.cs-sq.lt i{color:var(--dk)}.cs-sq.dk i{color:var(--lt)}
+.pc{position:relative;z-index:2;width:92%;height:92%;cursor:grab;display:flex}.pc .pcs{width:100%;height:100%;filter:drop-shadow(0 3px 2px rgba(0,0,0,.35))}
+.pc.ghost{opacity:.25}.pc.fly{position:fixed;z-index:1000;pointer-events:none;width:auto;height:auto;transform:scale(1.12)}
+.cs-promo{position:absolute;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;gap:10px;z-index:5}.cs-promo button{width:22%;aspect-ratio:1;border-radius:14px;border:3px solid var(--a);background:var(--lt);cursor:pointer;padding:6px}.cs-promo button:hover{transform:scale(1.06)}.cs-promo .pcs{width:100%;height:100%}
+.cs-panel{flex:1 1 260px;max-width:360px;min-width:260px;display:flex;flex-direction:column;gap:10px}
 .cs-status{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:48px;font-size:15px}.cs-status.over{border-color:var(--a);background:#2a2410;font-size:17px}
-.cs-moves{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;height:330px;overflow:auto;font:600 14px Inter}
+.cs-moves{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;height:min(330px,40vh);overflow:auto;font:600 14px Inter}
 .cs-moves div{display:grid;grid-template-columns:34px 1fr 1fr;padding:3px 0;border-bottom:1px solid #1e2240}.cs-moves i{color:var(--dim);font-style:normal}.cs-moves p{color:var(--dim);margin:6px 0}
 .cs-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 </style>
@@ -162,13 +165,26 @@ function initChess(root){
         s=t.toUpperCase()+dis+(m.cap?'x':'')+name(m.to)}}
     const u=make(p,m);const chk=inCheck(p,p.turn),mate=chk&&!legal(p).length;unmake(p,u);return s+(mate?'#':chk?'+':'')};
   /* ---------- UI ---------- */
-  const GL={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};const glyph=x=>GL[low(x)]+'︎';
+  /* original vector chess pieces (100x100) */
+  const BASE='<path d="M22 88h56a4 4 0 0 0 4-4v-3a4 4 0 0 0-4-4H22a4 4 0 0 0-4 4v3a4 4 0 0 0 4 4z"/><path d="M27 77h46l-4-8H31z"/>';
+  const SHAPES={
+    p:'<circle cx="50" cy="27" r="12"/><path d="M40 42h20a4 3 0 0 1 0 6h-2c2 6 5 12 10 21H32c5-9 8-15 10-21h-2a4 3 0 0 1 0-6z"/>',
+    r:'<path d="M28 40V18h10v7h7v-7h10v7h7v-7h10v22z"/><path d="M33 69l3-29h28l3 29z"/><path d="M30 40h40v5H30z"/>',
+    n:'<path d="M32 69c0-13 5-20 12-27-6 1-12 4-17 3-5-3-4-10 1-14l14-10c2-6 6-9 10-10l2-6 4 7c11 4 17 17 16 33-1 10-4 17-6 24z"/>',
+    b:'<circle cx="50" cy="10" r="5"/><path d="M50 14c-15 11-19 22-15 33h30c4-11 0-22-15-33z"/><path d="M34 47h32a3 3 0 0 1 0 6H34a3 3 0 0 1 0-6z"/><path d="M38 53h24c-1 6 2 11 7 16H31c5-5 8-10 7-16z"/>',
+    q:'<circle cx="23" cy="26" r="5"/><circle cx="37" cy="19" r="5"/><circle cx="50" cy="15" r="5"/><circle cx="63" cy="19" r="5"/><circle cx="77" cy="26" r="5"/><path d="M24 30l7 30h38l7-30-8 16-5-24-7 22-6-24-6 24-7-22-5 24z"/><path d="M31 60h38l2 9H29z"/>',
+    k:'<path d="M46 4h8v7h7v8h-7v9h-8v-9h-7v-8h7z"/><path d="M29 54c-7-13 0-25 11-22 5 1 8 5 10 9 2-4 5-8 10-9 11-3 18 9 11 22z"/><path d="M29 54h42l-2 7H31z"/><path d="M31 61h38l3 8H28z"/>'};
+  const DETAIL={n:'<circle cx="50" cy="24" r="3"/><path d="M41 17l-4 3" stroke-width="3" fill="none"/>',b:'<path d="M55 24l-9 13" stroke-width="3.5" fill="none" stroke-linecap="round"/>',k:'',q:'',r:'',p:''};
+  const pieceSVG=(t,c,cls='')=>`<svg class="pcs ${cls}" viewBox="0 0 100 100"><g fill="url(#cs-${c})" stroke="${c=='w'?'#1d1d1d':'#000'}" stroke-width="2.6" stroke-linejoin="round">${SHAPES[t]}${BASE}</g><g stroke="${c=='w'?'#2a2a2a':'#d8d8d8'}" fill="${c=='w'?'#2a2a2a':'#d8d8d8'}">${DETAIL[t]}</g></svg>`;
+  if(!document.getElementById('cs-defs'))document.body.insertAdjacentHTML('beforeend','<svg id="cs-defs" width="0" height="0" style="position:absolute"><defs><linearGradient id="cs-w" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfd2d8"/></linearGradient><linearGradient id="cs-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a5d66"/><stop offset="1" stop-color="#101114"/></linearGradient></defs></svg>');
+  const glyph=x=>pieceSVG(low(x),isW(x)?'w':'b');
+  const THEMES=[['Wood','#eed9b6','#b0835f'],['Green','#eeeed2','#769656'],['Ocean','#dee3e6','#6f8fb0'],['Night','#9aa0b8','#3d4466']];let theme=(()=>{try{return +localStorage.getItem('cs_theme')||0}catch(e){return 0}})();
   const TC=[['1 min','Bullet',60,0],['1 | 1','Bullet',60,1],['3 | 2','Blitz',180,2],['5 min','Blitz',300,0],['10 min','Rapid',600,0],['15 | 10','Rapid',900,10],['30 min','Classic',1800,0],['No clock','Casual',0,0]];
-  let cfg={mode:'cpu',level:'medium',color:'w',tc:4,autoflip:true},G=null,sel=-1,drag=null,flipManual=false,ticker=null,promoPending=null,thinking=false;
+  let animMove=null,dragged=false;let cfg={mode:'cpu',level:'medium',color:'w',tc:4,autoflip:true},G=null,sel=-1,drag=null,flipManual=false,ticker=null,promoPending=null,thinking=false;
   let ac;const beep=(f,d,v=.08,t='triangle')=>{try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=t;o.frequency.value=f;g.gain.setValueAtTime(v,ac.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}};
   const sndMove=cap=>cap?(beep(220,.12,.12,'square'),beep(160,.15,.08)):beep(520,.07,.07);
   root.innerHTML=`<div class="cs-setup"></div><div class="cs-game" hidden><div class="cs-wrap"><div class="cs-side"><div class="cs-player top"></div><div class="cs-board"></div><div class="cs-player bot"></div></div>
-    <div class="cs-panel"><div class="cs-status"></div><div class="cs-moves"></div><div class="cs-btns"><button class="btn" data-a="undo">↶ Undo</button><button class="btn" data-a="flip">⇅ Flip</button><button class="btn" data-a="resign">🏳️ Resign</button><button class="btn" data-a="new">＋ New game</button></div></div></div></div>`;
+    <div class="cs-panel"><div class="cs-status"></div><div class="cs-moves"></div><div class="cs-btns"><button class="btn" data-a="undo">↶ Undo</button><button class="btn" data-a="flip">⇅ Flip</button><button class="btn" data-a="theme">🎨 Board</button><button class="btn" data-a="resign">🏳️ Resign</button><button class="btn" data-a="new">＋ New game</button></div></div></div></div>`;
   const $$=s=>root.querySelector(s);
   const setup=()=>{stopClock();$$('.cs-game').hidden=true;const s=$$('.cs-setup');s.hidden=false;
     const opt=(k,v,lbl)=>`<button class="cs-opt ${cfg[k]==v?'on':''}" data-k="${k}" data-v="${v}">${lbl}</button>`;
@@ -182,7 +198,7 @@ function initChess(root){
     sel=-1;flipManual=false;promoPending=null;$$('.cs-setup').hidden=true;$$('.cs-game').hidden=false;render();if(cfg.mode=='cpu'&&G.me=='b')cpuMove()};
   const human=()=>cfg.mode=='2p'||P.turn==G.me;
   const flipped=()=>{let f=cfg.mode=='2p'?(cfg.autoflip&&P.turn=='b'):G.me=='b';return flipManual?!f:f};
-  const doMove=m=>{if(G.over)return;const s=san(P,m);const u=make(P,m);P.hist.push(u);G.moves.push(s);G.last=m;if(u.capP)G.caps[col(u.capP)=='w'?'b':'w'].push(u.capP);
+  const doMove=m=>{if(G.over)return;const s=san(P,m);if(!dragged)animMove=m;dragged=false;const u=make(P,m);P.hist.push(u);G.moves.push(s);G.last=m;if(u.capP)G.caps[col(u.capP)=='w'?'b':'w'].push(u.capP);
     const mover=P.turn=='w'?'b':'w';if(G.clock&&G.started)G.clock[mover]+=G.inc;G.started=true;
     const k=key(P);G.keys[k]=(G.keys[k]||0)+1;sndMove(u.capP);
     const ms=legal(P);if(!ms.length)G.over=inCheck(P,P.turn)?{r:(P.turn=='w'?'Black':'White')+' wins by checkmate!',w:mover}:{r:'Draw by stalemate'};
@@ -201,13 +217,15 @@ function initChess(root){
   const fmt=ms=>{if(ms==null)return'∞';const s=Math.max(0,ms)/1000;if(s<10)return s.toFixed(1);const m=Math.floor(s/60),r=Math.floor(s%60);return m+':'+String(r).padStart(2,'0')};
   const pname=c=>cfg.mode=='cpu'?(c==G.me?'You':'Computer ('+cfg.level+')'):(c=='w'?'White':'Black');
   const drawClocks=()=>{const f=flipped();for(const[cls,c]of[['top',f?'w':'b'],['bot',f?'b':'w']]){const el=$$('.cs-player.'+cls);const v=G.clock?G.clock[c]:null;
-      const capd=G.caps[c].map(x=>glyph(x)).join('');const adv=G.caps[c].reduce((a,x)=>a+VAL[low(x)],0)-G.caps[c=='w'?'b':'w'].reduce((a,x)=>a+VAL[low(x)],0);
-      el.innerHTML=`<span class="cs-dot ${c}"></span><b>${pname(c)}</b><span class="cs-cap ${c=='w'?'bk':'wt'}">${capd}${adv>0?' +'+Math.round(adv/100):''}</span><span class="cs-clock ${P.turn==c&&!G.over?'on':''} ${v!=null&&v<20000?'low':''}">${fmt(v)}</span>`}};
+      const capd=G.caps[c].slice().sort((a,b)=>VAL[low(b)]-VAL[low(a)]).map(x=>pieceSVG(low(x),isW(x)?'w':'b','mini')).join('');const adv=G.caps[c].reduce((a,x)=>a+VAL[low(x)],0)-G.caps[c=='w'?'b':'w'].reduce((a,x)=>a+VAL[low(x)],0);
+      el.innerHTML=`<span class="cs-dot ${c}"></span><b>${pname(c)}</b><span class="cs-cap">${capd}${adv>0?'<em>+'+Math.round(adv/100)+'</em>':''}</span><span class="cs-clock ${P.turn==c&&!G.over?'on':''} ${v!=null&&v<20000?'low':''}">${fmt(v)}</span>`}};
   const render=()=>{if(!G)return;const f=flipped(),b=$$('.cs-board');const legalFrom=sel>=0?legal(P).filter(m=>m.from==sel):[];const chkSq=inCheck(P,P.turn)?kingSq(P,P.turn):-1;let h='';
     for(let vr=0;vr<8;vr++)for(let vc=0;vc<8;vc++){const r=f?7-vr:vr,c=f?7-vc:vc,s=sq(r,c),x=P.b[s];const dark=(r+c)%2==1;const tgt=legalFrom.find(m=>m.to==s);
       const cls=['cs-sq',dark?'dk':'lt',G.last&&(G.last.from==s||G.last.to==s)?'last':'',sel==s?'sel':'',chkSq==s?'chk':'',tgt?(x||tgt.ep?'cap':'dot'):''].join(' ');
-      h+=`<div class="${cls}" data-s="${s}">${vc==0?`<i class="rk">${8-r}</i>`:''}${vr==7?`<i class="fl">${FILES[c]}</i>`:''}${x?`<span class="pc ${isW(x)?'w':'b'} ${drag&&drag.from==s?'ghost':''}" data-s="${s}">${glyph(x)}</span>`:''}</div>`}
-    b.innerHTML=h;if(promoPending)b.insertAdjacentHTML('beforeend',`<div class="cs-promo">${'qrbn'.split('').map(t=>`<button data-pr="${t}" class="pc ${P.turn}">${glyph(t)}</button>`).join('')}</div>`);
+      h+=`<div class="${cls}" data-s="${s}">${vc==0?`<i class="rk">${8-r}</i>`:''}${vr==7?`<i class="fl">${FILES[c]}</i>`:''}${x?`<span class="pc ${drag&&drag.from==s?'ghost':''}" data-s="${s}">${glyph(x)}</span>`:''}</div>`}
+    b.innerHTML=h;b.style.setProperty('--lt',THEMES[theme][1]);b.style.setProperty('--dk',THEMES[theme][2]);
+    if(animMove){const m=animMove;animMove=null;const el=b.querySelector(`.pc[data-s="${m.to}"]`),fromEl=b.querySelector(`.cs-sq[data-s="${m.from}"]`),toEl=b.querySelector(`.cs-sq[data-s="${m.to}"]`);
+      if(el&&fromEl&&toEl){const a=fromEl.getBoundingClientRect(),c2=toEl.getBoundingClientRect();el.style.transform=`translate(${a.left-c2.left}px,${a.top-c2.top}px)`;el.style.zIndex=3;el.getBoundingClientRect();el.style.transition='transform .2s cubic-bezier(.2,.8,.3,1)';el.style.transform=''}}if(promoPending)b.insertAdjacentHTML('beforeend',`<div class="cs-promo">${'qrbn'.split('').map(t=>`<button data-pr="${t}">${pieceSVG(t,P.turn)}</button>`).join('')}</div>`);
     drawClocks();const st=$$('.cs-status');st.className='cs-status'+(G.over?' over':'');
     st.innerHTML=G.over?`<b>${G.over.r}</b>`:thinking?'🤖 Computer is thinking…':`${cfg.mode=='2p'?(P.turn=='w'?'White':'Black')+' to move':P.turn==G.me?'Your move':'Computer to move'}${inCheck(P,P.turn)?' · <b>CHECK!</b>':''}${G.clock&&!G.started?' · clock starts after the first move':''}`;
     const mv=$$('.cs-moves');let ml='';for(let i=0;i<G.moves.length;i+=2)ml+=`<div><i>${i/2+1}.</i><span>${G.moves[i]}</span><span>${G.moves[i+1]||''}</span></div>`;mv.innerHTML=ml||'<p>No moves yet.</p>';mv.scrollTop=mv.scrollHeight;
@@ -218,7 +236,7 @@ function initChess(root){
   root.addEventListener('click',e=>{const t=e.target.closest('[data-a],[data-k],[data-tc],[data-pr]');if(t){const d=t.dataset;
       if(d.k!=null){cfg[d.k]=d.v=='true'?true:d.v=='false'?false:d.v;setup();return}if(d.tc!=null){cfg.tc=+d.tc;setup();return}
       if(d.pr){const m=promoPending.find(m=>m.promo==d.pr);promoPending=null;doMove(m);return}
-      if(d.a=='start')newGame();if(d.a=='new'){stopClock();setup()}if(d.a=='flip'){flipManual=!flipManual;render()}
+      if(d.a=='start')newGame();if(d.a=='new'){stopClock();setup()}if(d.a=='theme'){theme=(theme+1)%THEMES.length;try{localStorage.setItem('cs_theme',theme)}catch(e){}render()}if(d.a=='flip'){flipManual=!flipManual;render()}
       if(d.a=='resign'&&G&&!G.over&&confirm('Resign this game?')){const loser=cfg.mode=='2p'?P.turn:G.me;G.over={r:(loser=='w'?'Black':'White')+' wins: '+(loser=='w'?'White':'Black')+' resigned',w:loser=='w'?'b':'w'};stopClock();render()}
       if(d.a=='undo'&&G&&G.moves.length&&!thinking){const n=cfg.mode=='cpu'?(P.turn==G.me?2:1):1;for(let i=0;i<n&&P.hist.length;i++){const u=P.hist.pop();unmake(P,u);G.moves.pop();if(u.capP){const arr=G.caps[col(u.capP)=='w'?'b':'w'];arr.pop()}}
         G.over=null;G.keys={};G.keys[key(P)]=1;G.last=P.hist.length?P.hist[P.hist.length-1].m:null;sel=-1;startClock();render();if(cfg.mode=='cpu'&&P.turn!=G.me)cpuMove()}
@@ -227,11 +245,11 @@ function initChess(root){
   root.addEventListener('pointerdown',e=>{if(!G||promoPending)return;const s=e.target.closest('.cs-sq');if(!s)return;const i=+s.dataset.s;
     if(sel>=0&&sel!==i&&tryMove(sel,i))return;
     if(myPiece(i)){sel=i;drag={from:i,x:e.clientX,y:e.clientY,moved:false};render();const pc=root.querySelector(`.pc[data-s="${i}"]`);
-      const fly=document.createElement('span');fly.className='pc fly '+(isW(P.b[i])?'w':'b');fly.textContent=glyph(P.b[i]);const bs=s.getBoundingClientRect();fly.style.width=fly.style.height=bs.width+'px';fly.style.fontSize=bs.width*.8+'px';
+      const fly=document.createElement('span');fly.className='pc fly';fly.innerHTML=glyph(P.b[i]);const bs=s.getBoundingClientRect();fly.style.width=fly.style.height=bs.width+'px';
       fly.style.left=e.clientX-bs.width/2+'px';fly.style.top=e.clientY-bs.width/2+'px';document.body.appendChild(fly);drag.fly=fly;e.preventDefault()}
     else{sel=-1;render()}});
   addEventListener('pointermove',e=>{if(!drag)return;drag.moved=true;const w=parseFloat(drag.fly.style.width);drag.fly.style.left=e.clientX-w/2+'px';drag.fly.style.top=e.clientY-w/2+'px'});
-  addEventListener('pointerup',e=>{if(!drag)return;const d=drag;drag=null;d.fly.remove();const to=sqAt(e.clientX,e.clientY);if(to>=0&&to!==d.from&&tryMove(d.from,to))return;render()});
+  addEventListener('pointerup',e=>{if(!drag)return;const d=drag;drag=null;d.fly.remove();const to=sqAt(e.clientX,e.clientY);if(to>=0&&to!==d.from){dragged=d.moved;if(tryMove(d.from,to))return;dragged=false}render()});
   if(window.__csTest)window.__csEng={startPos,legal,make,unmake,inCheck,think:(p,l)=>{P=p;return think(p,l)},key};
   setup();
   return{pause:()=>{},resume:()=>{if(G&&!G.over)startClock()}};
