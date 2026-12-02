@@ -9,12 +9,12 @@ A small-account (under $500) crypto trading system. **Component A** is a Pine Sc
 | 1. Exchange & market | ✅ Kraken Pro, spot, US, running on your own computer | — |
 | 2. Strategy & limitations | ✅ Option A chosen (slower timeframes because of fees) | `docs/STRATEGY.md` |
 | 3. Pine strategy | ✅ Written | `pine/CryptoDayTrader.pine` |
-| 4. Check & debug | 🟡 Syntax checked offline. **Needs a compile in TradingView** | — |
+| 4. Check & debug | ✅ Compiles and runs in TradingView (Bar Magnifier turned off, since it needs Premium) | — |
 | 5. Python execution service | ⏳ | `service/` |
 | 6. Account-level risk & safety | ⏳ | |
 | 7. Installation | ⏳ | |
 | 8. TradingView alerts | ⏳ | `docs/ALERT_MESSAGES.md` (message format is done) |
-| 9. Backtesting & evaluation | ⏳ needs your Strategy Tester results | |
+| 9. Backtesting & evaluation | ❌ **Rejected**: no out-of-sample edge after Kraken fees | `docs/RESEARCH_RESULTS.md`, `research/` |
 | 10. Paper trading | ⏳ | |
 
 ## Load the strategy (for Phase 4)
