@@ -1,0 +1,573 @@
+//@version=6
+// =============================================================================
+//  CryptoDayTrader v1.0 — Kraken spot, multi-timeframe trend / momentum strategy
+//
+//  Default design ("Option A"): 1H chart entries, 4H confirmation, 1D major trend.
+//  TradingView generates SIGNALS only. The external Python execution service
+//  places the orders and enforces the REAL account-level risk limits using the
+//  actual Kraken balance. All P&L shown here is simulated.
+//
+//  Not financial advice. No profitability is implied until the strategy has
+//  been backtested out-of-sample, forward-tested and paper-traded.
+// =============================================================================
+strategy("CryptoDayTrader v1.0", shorttitle = "CDT", overlay = true,
+     initial_capital = 300, default_qty_type = strategy.fixed, default_qty_value = 0.001,
+     commission_type = strategy.commission.percent, commission_value = 0.8,
+     slippage = 2, pyramiding = 0, margin_long = 100, margin_short = 100,
+     process_orders_on_close = false, calc_on_every_tick = false, calc_on_order_fills = false,
+     use_bar_magnifier = true, max_labels_count = 100)
+
+const string NAME    = "CryptoDayTrader"
+const string VERSION = "1.0"
+color C_BULL = #26a69a
+color C_BEAR = #ef5350
+color C_NEUT = #9e9e9e
+color C_TEXT = #d1d4dc
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 1. Inputs
+// ─────────────────────────────────────────────────────────────────────────────
+const string G_TF = "1. Timeframes"
+string majorTF    = input.timeframe("D",   "Major trend timeframe", group = G_TF)
+string midTF      = input.timeframe("240", "Confirmation timeframe", group = G_TF)
+string intendedTF = input.timeframe("60",  "Intended chart (entry) timeframe", group = G_TF, tooltip = "Only used to warn on the dashboard when the chart timeframe is different.")
+
+const string G_RISK = "2. Position sizing & costs"
+float riskPct     = input.float(1.0, "Risk per trade (% of equity)", minval = 0.25, maxval = 1.5, step = 0.05, group = G_RISK)
+float maxAllocPct = input.float(95.0, "Max position value (% of equity, 1x spot)", minval = 10, maxval = 100, step = 1, group = G_RISK)
+float feeMakerPct = input.float(0.40, "Maker fee per fill (%)", minval = 0, step = 0.01, group = G_RISK, tooltip = "Kraken Pro Tier 1 spot (July 2026): 0.40% maker / 0.80% taker. Check your own fee page.")
+float feeTakerPct = input.float(0.80, "Taker fee per fill (%)", minval = 0, step = 0.01, group = G_RISK)
+float slipPct     = input.float(0.05, "Slippage + half-spread per fill (%)", minval = 0, step = 0.01, group = G_RISK)
+float maxCostR    = input.float(0.30, "Max round-trip cost (fraction of 1R)", minval = 0.05, maxval = 1.0, step = 0.05, group = G_RISK, tooltip = "Skips trades whose estimated fees + slippage exceed this share of the price risk (entry-to-stop distance).")
+float minQty      = input.float(0.00005, "Exchange minimum order quantity (base)", minval = 0, step = 0.00001, group = G_RISK)
+float qtyStep     = input.float(0.00000001, "Quantity increment (base)", minval = 0.00000001, step = 0.00000001, group = G_RISK)
+float minNotional = input.float(5.0, "Exchange minimum order value (quote)", minval = 0, step = 0.5, group = G_RISK)
+
+const string G_ENTRY = "3. Entries"
+bool   allowLong   = input.bool(true,  "Allow longs", group = G_ENTRY)
+bool   allowShort  = input.bool(false, "Allow shorts (not available on US spot)", group = G_ENTRY)
+int    minScore    = input.int(80, "Minimum entry score (0-100)", minval = 0, maxval = 100, group = G_ENTRY)
+bool   needMajor   = input.bool(true, "Require major-timeframe trend agreement", group = G_ENTRY)
+string entryMode   = input.string("Market", "Entry order type", options = ["Market", "Limit"], group = G_ENTRY, tooltip = "Limit = limit order at the signal close (maker fee, may not fill).")
+int    limitBars   = input.int(2, "Limit order expiry (bars)", minval = 1, maxval = 10, group = G_ENTRY)
+bool   useBreakout = input.bool(true,  "Setup: breakout from consolidation", group = G_ENTRY)
+bool   usePullback = input.bool(true,  "Setup: pullback to 20/50 EMA", group = G_ENTRY)
+bool   useSweep    = input.bool(false, "Setup: liquidity-sweep reversal (experimental)", group = G_ENTRY)
+int    boxLen      = input.int(20, "Consolidation lookback (bars)", minval = 5, group = G_ENTRY)
+float  boxMaxATR   = input.float(4.0, "Max consolidation height (x ATR)", minval = 1, step = 0.25, group = G_ENTRY)
+float  volMult     = input.float(1.5, "Breakout minimum relative volume", minval = 1, step = 0.1, group = G_ENTRY)
+float  pbTolATR    = input.float(0.3, "Pullback touch tolerance (x ATR)", minval = 0, step = 0.05, group = G_ENTRY)
+float  rejWick     = input.float(0.4, "Rejection wick (fraction of candle range)", minval = 0.1, maxval = 0.9, step = 0.05, group = G_ENTRY)
+float  maxExtATR   = input.float(2.5, "Skip if close is farther than (x ATR) from 20 EMA", minval = 0.5, step = 0.25, group = G_ENTRY)
+int    pivLen      = input.int(5, "Swing pivot strength (bars)", minval = 2, group = G_ENTRY)
+
+const string G_FILT = "4. Market-condition filters"
+int    adxLen    = input.int(14, "ADX length", minval = 2, group = G_FILT)
+float  adxMin    = input.float(20, "Minimum ADX (below = ranging)", minval = 5, group = G_FILT)
+int    bbLen     = input.int(20, "Bollinger length", minval = 5, group = G_FILT)
+float  bbMult    = input.float(2.0, "Bollinger multiplier", minval = 0.5, step = 0.1, group = G_FILT)
+float  sqzPctile = input.float(15, "Squeeze = BB-width percentile below", minval = 0, maxval = 50, group = G_FILT)
+bool   useShock  = input.bool(true, "Block abnormally high ATR", group = G_FILT)
+float  shockATR  = input.float(2.5, "High-ATR threshold (ATR / 50-bar average)", minval = 1.2, step = 0.1, group = G_FILT)
+float  bigCandle = input.float(3.0, "Block signal candles larger than (x ATR)", minval = 1.5, step = 0.25, group = G_FILT)
+float  minRelVol = input.float(0.5, "Block relative volume below", minval = 0, step = 0.05, group = G_FILT)
+bool   useSess   = input.bool(false, "Trade only inside session", group = G_FILT)
+string sess      = input.session("0700-2200", "Session (UTC)", group = G_FILT)
+bool   noWeekend = input.bool(false, "Skip weekends (UTC)", group = G_FILT)
+
+const string G_EXIT = "5. Stops & targets"
+string stopMode   = input.string("Wider of ATR & swing", "Stop method", options = ["Wider of ATR & swing", "ATR", "Swing"], group = G_EXIT)
+int    atrLen     = input.int(14, "ATR length", minval = 2, group = G_EXIT)
+float  atrMult    = input.float(2.0, "ATR stop multiplier", minval = 0.5, step = 0.1, group = G_EXIT)
+int    swingLen   = input.int(10, "Swing stop lookback (bars)", minval = 2, group = G_EXIT)
+float  swingBuf   = input.float(0.2, "Swing stop buffer (x ATR)", minval = 0, step = 0.05, group = G_EXIT)
+float  maxStopATR = input.float(6.0, "Skip if stop is wider than (x ATR)", minval = 1, step = 0.5, group = G_EXIT)
+float  rr         = input.float(2.0, "Risk:reward target", options = [1.5, 2.0, 2.5, 3.0], group = G_EXIT)
+bool   usePartial = input.bool(false, "Partial take-profit", group = G_EXIT)
+float  partialR   = input.float(1.0, "Partial take-profit at (R)", minval = 0.5, step = 0.25, group = G_EXIT)
+float  partialPct = input.float(50, "Partial size (%)", minval = 10, maxval = 90, step = 5, group = G_EXIT)
+bool   useBE      = input.bool(false, "Move stop to break-even (+costs)", group = G_EXIT)
+float  beR        = input.float(1.0, "Break-even trigger (R)", minval = 0.5, step = 0.25, group = G_EXIT)
+bool   useTrail   = input.bool(false, "ATR trailing stop", group = G_EXIT)
+float  trailR     = input.float(1.5, "Trailing activates at (R)", minval = 0.5, step = 0.25, group = G_EXIT)
+float  trailATR   = input.float(2.5, "Trailing distance (x ATR)", minval = 0.5, step = 0.25, group = G_EXIT)
+bool   exitOnFlip = input.bool(true, "Exit if major trend flips against the trade", group = G_EXIT)
+int    maxBars    = input.int(0, "Max bars in trade (0 = off)", minval = 0, group = G_EXIT)
+
+const string G_PROT = "6. Account protection (simulated — the service enforces the real limits)"
+float maxDayLoss   = input.float(3.0, "Max daily loss (% of day-start equity)", minval = 0.5, step = 0.5, group = G_PROT)
+float maxWeekLoss  = input.float(6.0, "Max weekly loss (% of week-start equity)", minval = 1, step = 0.5, group = G_PROT)
+int   maxConsec    = input.int(3, "Max consecutive losses (pause until next UTC day)", minval = 1, group = G_PROT)
+int   maxTradesDay = input.int(5, "Max entries per UTC day", minval = 1, group = G_PROT)
+int   cooldownBars = input.int(3, "Cooldown after a losing trade (bars)", minval = 0, group = G_PROT)
+bool  emergencyIn  = input.bool(false, "EMERGENCY STOP (flatten and block entries)", group = G_PROT)
+bool  useShockKill = input.bool(false, "Flatten on an extreme candle", group = G_PROT)
+float killATR      = input.float(6.0, "Extreme candle size (x ATR)", minval = 3, step = 0.5, group = G_PROT)
+int   killBlock    = input.int(12, "Block entries after an extreme candle (bars)", minval = 0, group = G_PROT)
+
+const string G_UI = "7. Display & alerts"
+bool   sendAlerts = input.bool(true, "Send webhook alerts (alert() calls)", group = G_UI)
+bool   showDash   = input.bool(true, "Show dashboard", group = G_UI)
+string dashPosIn  = input.string("Top right", "Dashboard position", options = ["Top right", "Top left", "Bottom right", "Bottom left"], group = G_UI)
+bool   showEMAs   = input.bool(true, "Show EMAs", group = G_UI)
+
+if barstate.isfirst
+    if timeframe.in_seconds(timeframe.period) >= timeframe.in_seconds(midTF) or timeframe.in_seconds(midTF) >= timeframe.in_seconds(majorTF)
+        runtime.error("Timeframes must increase: chart < confirmation timeframe < major timeframe.")
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 2. Cost model and helpers
+// ─────────────────────────────────────────────────────────────────────────────
+float entryFee  = (entryMode == "Limit" ? feeMakerPct : feeTakerPct) / 100.0
+float exitFeeSL = feeTakerPct / 100.0   // stop-losses fill as taker
+float slip      = slipPct / 100.0
+
+// Position size from current (simulated) equity, stop distance, fees and slippage.
+calcQty(float entry, float stop) =>
+    float eq      = strategy.equity
+    float riskAmt = eq * riskPct / 100.0
+    float dist    = math.abs(entry - stop)
+    float perUnit = dist + entry * (entryFee + slip) + stop * (exitFeeSL + slip)
+    float qRisk   = perUnit > 0 ? riskAmt / perUnit : 0.0
+    float qCap    = eq * maxAllocPct / 100.0 / (entry * (1 + entryFee + slip))
+    float q       = math.max(math.min(qRisk, qCap), 0.0)
+    q - q % qtyStep   // round DOWN to the exchange quantity increment
+
+// Estimated round-trip cost on a stopped-out trade, as a fraction of the price risk.
+costR(float entry, float stop) =>
+    float dist = math.abs(entry - stop)
+    dist > 0 ? (entry * (entryFee + slip) + stop * (exitFeeSL + slip)) / dist : 1e9
+
+f_num(float v) => na(v) ? "null" : str.tostring(v, format.mintick)
+f_qty(float v) => na(v) ? "null" : str.tostring(v, "#.########")
+
+// Builds one webhook message. Every message has the same fields (null when unused).
+// No secrets: the service authenticates with a token in the webhook URL.
+f_msg(string action, string reason, float sl, float tp, float tp1, float q, int score, string otype, float lim) =>
+    string id = NAME + "-" + syminfo.ticker + "-" + timeframe.period + "-" + action + "-" + str.tostring(time)
+    string m = '{"strategy":"' + NAME + '","version":"' + VERSION + '","event_id":"' + id + '"'
+    m += ',"action":"' + action + '","symbol":"' + syminfo.ticker + '","exchange":"' + syminfo.prefix + '"'
+    m += ',"timeframe":"' + timeframe.period + '","bar_time":' + str.tostring(time) + ',"price":' + f_num(close)
+    m += ',"order_type":' + (otype == "" ? "null" : '"' + otype + '"') + ',"limit_price":' + f_num(lim)
+    m += ',"expire_seconds":' + (otype == "limit" ? str.tostring(limitBars * timeframe.in_seconds()) : "null")
+    m += ',"risk_percent":' + str.tostring(riskPct) + ',"rr":' + str.tostring(rr)
+    m += ',"stop_loss":' + f_num(sl) + ',"take_profit":' + f_num(tp) + ',"take_profit_1":' + f_num(tp1)
+    m += ',"partial_pct":' + (usePartial and not na(tp1) ? str.tostring(partialPct) : "null")
+    m += ',"qty_hint":' + f_qty(q) + ',"score":' + (na(score) ? "null" : str.tostring(score))
+    m += ',"reason":"' + reason + '"}'
+    m
+
+emit(string m) =>
+    if sendAlerts and barstate.isconfirmed
+        alert(m, alert.freq_once_per_bar_close)
+    true
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 3. Higher-timeframe data (non-repainting: last CLOSED HTF candle only)
+// ─────────────────────────────────────────────────────────────────────────────
+htfCalc() =>
+    float e50  = ta.ema(close, 50)
+    float e200 = ta.ema(close, 200)
+    [macdL, sigL, hist] = ta.macd(close, 12, 26, 9)
+    float r     = ta.rsi(close, 14)
+    float a     = ta.atr(14)
+    float slope = (e50 - e50[3]) / a
+    [close[1], e50[1], e200[1], slope[1], hist[1], hist[2], r[1]]
+
+[mjC, mjE50, mjE200, mjSlope, mjH, mjH2, mjR] = request.security(syminfo.tickerid, majorTF, htfCalc(), lookahead = barmerge.lookahead_on)
+[mdC, mdE50, mdE200, mdSlope, mdH, mdH2, mdR] = request.security(syminfo.tickerid, midTF, htfCalc(), lookahead = barmerge.lookahead_on)
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 4. Entry-timeframe indicators, regime and structure
+// ─────────────────────────────────────────────────────────────────────────────
+float e20  = ta.ema(close, 20)
+float e50  = ta.ema(close, 50)
+float e200 = ta.ema(close, 200)
+float atr  = ta.atr(atrLen)
+[diP, diM, adx] = ta.dmi(adxLen, adxLen)
+[bbM, bbU, bbL] = ta.bb(close, bbLen, bbMult)
+float bbw      = (bbU - bbL) / bbM
+float bbwRank  = ta.percentrank(bbw, 200)
+float volAvg   = ta.sma(volume, 20)
+float relVol   = volAvg > 0 ? volume / volAvg : 0.0
+float atrAvg   = ta.sma(atr, 50)
+float atrRatio = atrAvg > 0 ? atr / atrAvg : 1.0
+
+// Market structure from confirmed pivots (they appear pivLen bars late, so they never repaint).
+float ph = ta.pivothigh(high, pivLen, pivLen)
+float pl = ta.pivotlow(low, pivLen, pivLen)
+var float lastPH = na
+var float prevPH = na
+var float lastPL = na
+var float prevPL = na
+if not na(ph)
+    prevPH := lastPH
+    lastPH := ph
+if not na(pl)
+    prevPL := lastPL
+    lastPL := pl
+bool structUp = lastPH > prevPH and lastPL > prevPL
+bool structDn = lastPH < prevPH and lastPL < prevPL
+
+bool ranging   = adx < adxMin
+bool squeeze   = bbwRank < sqzPctile
+bool shock     = useShock and atrRatio > shockATR
+bool bigBar    = (high - low) > bigCandle * atr[1]
+bool lowVol    = relVol < minRelVol
+bool inSess    = not useSess or not na(time(timeframe.period, sess, "UTC"))
+int  dow       = dayofweek(time, "UTC")
+bool weekendOK = not noWeekend or (dow != dayofweek.saturday and dow != dayofweek.sunday)
+bool marketOK  = not shock and not bigBar and not lowVol and inSess and weekendOK
+string regime  = shock ? "High volatility" : lowVol ? "Low volume" : squeeze ? "Squeeze" : ranging ? "Ranging" : diP > diM ? "Trending up" : "Trending down"
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5. Entry triggers
+// ─────────────────────────────────────────────────────────────────────────────
+float boxHi     = ta.highest(high, boxLen)[1]
+float boxLo     = ta.lowest(low, boxLen)[1]
+bool  boxTight  = (boxHi - boxLo) <= boxMaxATR * atr[1]
+bool  expanding = bbw > bbw[1]
+float rng       = high - low
+float lowerWick = math.min(open, close) - low
+float upperWick = high - math.max(open, close)
+bool  bullCdl   = close > open and (lowerWick >= rejWick * rng or close > high[1])
+bool  bearCdl   = close < open and (upperWick >= rejWick * rng or close < low[1])
+
+bool brkL = useBreakout and boxTight and expanding and close > boxHi and relVol >= volMult
+bool brkS = useBreakout and boxTight and expanding and close < boxLo and relVol >= volMult
+bool pbL  = usePullback and not squeeze and not ranging and e20 > e50 and low <= e20 + pbTolATR * atr and low >= e50 - pbTolATR * atr and close > e20 and bullCdl
+bool pbS  = usePullback and not squeeze and not ranging and e20 < e50 and high >= e20 - pbTolATR * atr and high <= e50 + pbTolATR * atr and close < e20 and bearCdl
+bool swL  = useSweep and not na(lastPL) and low < lastPL and close > lastPL and lowerWick >= 0.5 * rng and relVol >= 1.0
+bool swS  = useSweep and not na(lastPH) and high > lastPH and close < lastPH and upperWick >= 0.5 * rng and relVol >= 1.0
+string setupL = brkL ? "breakout" : pbL ? "pullback" : swL ? "sweep" : ""
+string setupS = brkS ? "breakout" : pbS ? "pullback" : swS ? "sweep" : ""
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 6. Entry score (0-100). A setup checklist, NOT a probability of winning.
+// ─────────────────────────────────────────────────────────────────────────────
+int sMajL = mjC > mjE200 and mjE50 > mjE200 and mjSlope > 0 ? 25 : mjC > mjE200 ? 12 : 0
+int sMajS = mjC < mjE200 and mjE50 < mjE200 and mjSlope < 0 ? 25 : mjC < mjE200 ? 12 : 0
+int sMidL = (mdH > 0 ? 8 : 0) + (mdR > 50 ? 6 : 0) + (mdH > mdH2 ? 6 : 0)
+int sMidS = (mdH < 0 ? 8 : 0) + (mdR < 50 ? 6 : 0) + (mdH < mdH2 ? 6 : 0)
+int sEmaL = e20 > e50 and e50 > e200 ? 15 : e20 > e50 ? 8 : 0
+int sEmaS = e20 < e50 and e50 < e200 ? 15 : e20 < e50 ? 8 : 0
+int sAdxL = diP > diM ? (adx >= adxMin ? 6 : 0) + (adx > adx[1] ? 4 : 0) : 0
+int sAdxS = diM > diP ? (adx >= adxMin ? 6 : 0) + (adx > adx[1] ? 4 : 0) : 0
+int sTrgL = brkL ? (relVol >= volMult * 1.5 ? 20 : 15) : pbL ? (structUp ? 20 : 15) : swL ? 15 : 0
+int sTrgS = brkS ? (relVol >= volMult * 1.5 ? 20 : 15) : pbS ? (structDn ? 20 : 15) : swS ? 15 : 0
+int sVol  = atrRatio >= 0.8 and atrRatio <= 1.8 ? 10 : atrRatio >= 0.6 and atrRatio <= shockATR ? 5 : 0
+int scoreL = sMajL + sMidL + sEmaL + sAdxL + sTrgL + sVol
+int scoreS = sMajS + sMidS + sEmaS + sAdxS + sTrgS + sVol
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 7. Stops, size and cost checks for a potential entry at this close
+// ─────────────────────────────────────────────────────────────────────────────
+float swingLo  = ta.lowest(low, swingLen) - swingBuf * atr
+float swingHi  = ta.highest(high, swingLen) + swingBuf * atr
+float atrStopL = close - atrMult * atr
+float atrStopS = close + atrMult * atr
+float stopL = stopMode == "ATR" ? atrStopL : stopMode == "Swing" ? swingLo : math.min(atrStopL, swingLo)
+float stopS = stopMode == "ATR" ? atrStopS : stopMode == "Swing" ? swingHi : math.max(atrStopS, swingHi)
+float distL = close - stopL
+float distS = stopS - close
+float qL    = calcQty(close, stopL)
+float qS    = calcQty(close, stopS)
+bool stopOkL = distL > 0 and distL <= maxStopATR * atr
+bool stopOkS = distS > 0 and distS <= maxStopATR * atr
+bool sizeOkL = qL >= minQty and qL * close >= minNotional
+bool sizeOkS = qS >= minQty and qS * close >= minNotional
+bool costOkL = stopOkL and costR(close, stopL) <= maxCostR
+bool costOkS = stopOkS and costR(close, stopS) <= maxCostR
+bool extL    = (close - e20) > maxExtATR * atr
+bool extS    = (e20 - close) > maxExtATR * atr
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 8. Persistent state
+// ─────────────────────────────────────────────────────────────────────────────
+var float  dayStartEq  = strategy.initial_capital
+var float  weekStartEq = strategy.initial_capital
+var int    tradesToday = 0
+var int    consecLoss  = 0
+var bool   consecLock  = false
+var int    lastLossBar = na
+var int    lastKillBar = na
+var bool   lockSent    = false
+var bool   emergSent   = false
+var float  netAtFlat   = 0.0
+var int    prevClosed  = 0
+var float  prevPos     = 0.0
+var int    posDir      = 0
+var int    pendingDir  = 0
+var int    pendingBar  = na
+var float  sigQty      = na
+var float  planStop    = na
+var float  planTP      = na
+var float  planTP1     = na
+var float  activeStop  = na
+var float  entryPx     = na
+var float  riskPerUnit = na
+var int    entryBar    = na
+var float  bestPx      = na
+var bool   tp1Hit      = false
+var bool   exitSent    = false
+var int    mjDirEntry  = 0
+var int    nTrades     = 0
+var int    nWins       = 0
+var float  peakEq      = strategy.initial_capital
+var float  maxDDpct    = 0.0
+var string lastSignal  = "None"
+
+float pos = strategy.position_size
+
+// New UTC day / week: reset counters (equity snapshot includes open P&L).
+if timeframe.change("D")
+    dayStartEq  := strategy.equity
+    tradesToday := 0
+    consecLoss  := 0
+    consecLock  := false
+    lockSent    := false
+if timeframe.change("W")
+    weekStartEq := strategy.equity
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 9. Position bookkeeping
+// ─────────────────────────────────────────────────────────────────────────────
+// A position finished (fully flat after at least one closing fill this bar).
+if strategy.closedtrades > prevClosed and pos == 0
+    float pnl = strategy.netprofit - netAtFlat
+    netAtFlat := strategy.netprofit
+    nTrades   += 1
+    if pnl > 0
+        nWins      += 1
+        consecLoss := 0
+    else
+        consecLoss  += 1
+        lastLossBar := bar_index
+        if consecLoss >= maxConsec
+            consecLock := true
+    if not exitSent and posDir != 0
+        emit(f_msg(posDir == 1 ? "EXIT_LONG" : "EXIT_SHORT", "protective_order_filled", na, na, na, na, na, "", na))
+    posDir     := 0
+    pendingDir := 0
+    pendingBar := na
+    exitSent   := false
+    tp1Hit     := false
+    entryPx    := na
+
+// A new position was filled on this bar.
+if pos != 0 and prevPos == 0
+    entryPx     := strategy.position_avg_price
+    entryBar    := bar_index
+    pendingDir  := 0
+    pendingBar  := na
+    float d      = pos > 0 ? 1.0 : -1.0
+    bestPx      := pos > 0 ? high : low
+    activeStop  := planStop
+    if d * (entryPx - planStop) <= 0
+        // Price gapped through the planned stop before the fill: get out.
+        strategy.close_all(comment = "Gap through stop")
+        emit(f_msg(pos > 0 ? "EXIT_LONG" : "EXIT_SHORT", "gap_through_stop", na, na, na, na, na, "", na))
+        exitSent := true
+    else
+        // Keep the stop; re-anchor the targets to the actual fill price.
+        riskPerUnit := math.abs(entryPx - planStop)
+        planTP      := entryPx + d * rr * riskPerUnit
+        planTP1     := entryPx + d * partialR * riskPerUnit
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 10. Emergency handling
+// ─────────────────────────────────────────────────────────────────────────────
+bool killBar = useShockKill and (high - low) > killATR * atr[1]
+if killBar
+    lastKillBar := bar_index
+if emergencyIn or killBar
+    if pos != 0 and not exitSent
+        strategy.close_all(comment = "EMERGENCY")
+        exitSent := true
+    if pendingDir != 0 and pos == 0
+        strategy.cancel("L")
+        strategy.cancel("S")
+        pendingDir := 0
+        pendingBar := na
+        posDir     := 0
+    if killBar or not emergSent
+        emit(f_msg("EMERGENCY_STOP", emergencyIn ? "manual_emergency_input" : "extreme_candle", na, na, na, na, na, "", na))
+        emergSent := true
+if not emergencyIn
+    emergSent := false
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 11. Open-position management: stop only ever tightens
+// ─────────────────────────────────────────────────────────────────────────────
+pos := strategy.position_size
+if pos != 0 and not na(entryPx) and not exitSent
+    float d    = pos > 0 ? 1.0 : -1.0
+    string eid = pos > 0 ? "L" : "S"
+    bestPx := pos > 0 ? math.max(nz(bestPx, high), high) : math.min(nz(bestPx, low), low)
+    if usePartial and not tp1Hit and math.abs(pos) < sigQty * 0.999
+        tp1Hit := true
+    float runR = riskPerUnit > 0 ? d * (bestPx - entryPx) / riskPerUnit : 0.0
+    float cand = activeStop
+    if useBE and runR >= beR
+        float bePx = entryPx * (1 + d * (entryFee + exitFeeSL + 2 * slip))
+        cand := pos > 0 ? math.max(cand, bePx) : math.min(cand, bePx)
+    if useTrail and runR >= trailR
+        float tr = bestPx - d * trailATR * atr
+        cand := pos > 0 ? math.max(cand, tr) : math.min(cand, tr)
+    bool tighter = pos > 0 ? cand > activeStop : cand < activeStop
+    bool valid   = pos > 0 ? cand < close : cand > close
+    if tighter and valid
+        activeStop := cand
+        emit(f_msg("UPDATE_STOP", useTrail and runR >= trailR ? "trailing_stop" : "break_even", activeStop, planTP, na, na, na, "", na))
+    // (Re)issue protective orders with the current stop. Same IDs = modify, never duplicate.
+    if usePartial and not tp1Hit
+        strategy.exit(eid + "-TP1", eid, qty_percent = partialPct, limit = planTP1, stop = activeStop)
+    strategy.exit(eid + "-X", eid, limit = planTP, stop = activeStop)
+    // Discretionary exits.
+    bool flip    = exitOnFlip and ((pos > 0 and mjDirEntry == 1 and mjC < mjE200) or (pos < 0 and mjDirEntry == -1 and mjC > mjE200))
+    bool timeOut = maxBars > 0 and bar_index - entryBar >= maxBars
+    if flip or timeOut
+        strategy.close(eid, comment = flip ? "Trend flip" : "Time exit")
+        emit(f_msg(pos > 0 ? "EXIT_LONG" : "EXIT_SHORT", flip ? "major_trend_flip" : "time_exit", na, na, na, na, na, "", na))
+        exitSent := true
+
+// Unfilled limit entry expired.
+if entryMode == "Limit" and pendingDir != 0 and pos == 0 and not na(pendingBar) and bar_index - pendingBar >= limitBars
+    strategy.cancel(pendingDir == 1 ? "L" : "S")
+    emit(f_msg("CANCEL_PENDING", "limit_entry_expired", na, na, na, na, na, "", na))
+    pendingDir := 0
+    pendingBar := na
+    posDir     := 0
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 12. Account protection (simulated equity)
+// ─────────────────────────────────────────────────────────────────────────────
+float dayPnLPct  = dayStartEq > 0 ? (strategy.equity - dayStartEq) / dayStartEq * 100 : 0.0
+float weekPnLPct = weekStartEq > 0 ? (strategy.equity - weekStartEq) / weekStartEq * 100 : 0.0
+bool dayLock    = dayPnLPct <= -maxDayLoss
+bool weekLock   = weekPnLPct <= -maxWeekLoss
+bool tradesLock = tradesToday >= maxTradesDay
+bool coolLock   = not na(lastLossBar) and bar_index - lastLossBar <= cooldownBars
+bool killLock   = not na(lastKillBar) and bar_index - lastKillBar <= killBlock
+bool riskLock   = dayLock or weekLock or consecLock
+bool canEnter   = not riskLock and not tradesLock and not coolLock and not killLock and not emergencyIn
+if riskLock and not lockSent
+    emit(f_msg("DAILY_RISK_LOCKOUT", weekLock ? "weekly_loss_limit" : dayLock ? "daily_loss_limit" : "consecutive_losses", na, na, na, na, na, "", na))
+    lockSent := true
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 13. Entries (confirmed bar close, flat, nothing pending)
+// ─────────────────────────────────────────────────────────────────────────────
+bool baseOK  = barstate.isconfirmed and pos == 0 and pendingDir == 0 and posDir == 0 and canEnter and marketOK
+bool longOK  = baseOK and allowLong  and setupL != "" and scoreL >= minScore and (not needMajor or mjC > mjE200) and not extL and stopOkL and sizeOkL and costOkL
+bool shortOK = baseOK and allowShort and setupS != "" and scoreS >= minScore and (not needMajor or mjC < mjE200) and not extS and stopOkS and sizeOkS and costOkS
+// Diagnostic: setups that passed everything except the cost filter.
+bool costBlockedL = baseOK and allowLong  and setupL != "" and scoreL >= minScore and (not needMajor or mjC > mjE200) and not extL and stopOkL and sizeOkL and not costOkL
+bool costBlockedS = baseOK and allowShort and setupS != "" and scoreS >= minScore and (not needMajor or mjC < mjE200) and not extS and stopOkS and sizeOkS and not costOkS
+var int nCostBlocked = 0
+if costBlockedL or costBlockedS
+    nCostBlocked += 1
+bool longSig  = longOK and not shortOK
+bool shortSig = shortOK and not longOK
+string otype = entryMode == "Limit" ? "limit" : "market"
+float  lim   = entryMode == "Limit" ? close : na
+
+if longSig or shortSig
+    float d    = longSig ? 1.0 : -1.0
+    string eid = longSig ? "L" : "S"
+    float stp  = longSig ? stopL : stopS
+    float q    = longSig ? qL : qS
+    float risk = math.abs(close - stp)
+    planStop   := stp
+    activeStop := stp
+    planTP     := close + d * rr * risk
+    planTP1    := close + d * partialR * risk
+    riskPerUnit := risk
+    sigQty     := q
+    posDir     := longSig ? 1 : -1
+    pendingDir := posDir
+    pendingBar := bar_index
+    mjDirEntry := mjC > mjE200 ? 1 : -1
+    exitSent   := false
+    tp1Hit     := false
+    tradesToday += 1
+    string setup = longSig ? setupL : setupS
+    int    score = longSig ? scoreL : scoreS
+    strategy.entry(eid, longSig ? strategy.long : strategy.short, qty = q, limit = lim, comment = eid + " " + setup + " " + str.tostring(score))
+    if usePartial
+        strategy.exit(eid + "-TP1", eid, qty_percent = partialPct, limit = planTP1, stop = planStop)
+    strategy.exit(eid + "-X", eid, limit = planTP, stop = planStop)
+    lastSignal := (longSig ? "LONG " : "SHORT ") + setup + " (" + str.tostring(score) + ")"
+    emit(f_msg(longSig ? "ENTER_LONG" : "ENTER_SHORT", setup, planStop, planTP, usePartial ? planTP1 : na, q, score, otype, lim))
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 14. Statistics, plots and dashboard
+// ─────────────────────────────────────────────────────────────────────────────
+peakEq   := math.max(peakEq, strategy.equity)
+maxDDpct := math.max(maxDDpct, peakEq > 0 ? (peakEq - strategy.equity) / peakEq * 100 : 0.0)
+
+bool inPos = strategy.position_size != 0
+plot(showEMAs ? e20 : na,  "EMA 20",  color.new(#42a5f5, 30))
+plot(showEMAs ? e50 : na,  "EMA 50",  color.new(#ffb74d, 30))
+plot(showEMAs ? e200 : na, "EMA 200", color.new(#b0bec5, 20), 2)
+plot(inPos ? entryPx : na,    "Entry",  C_NEUT, style = plot.style_linebr)
+plot(inPos ? activeStop : na, "Stop",   C_BEAR, 2, plot.style_linebr)
+plot(inPos ? planTP : na,     "Target", C_BULL, 2, plot.style_linebr)
+plotshape(longSig,  "Long signal",  shape.triangleup,   location.belowbar, C_BULL, size = size.small)
+plotshape(shortSig, "Short signal", shape.triangledown, location.abovebar, C_BEAR, size = size.small)
+bgcolor(riskLock or emergencyIn ? color.new(C_BEAR, 92) : na, title = "Risk lockout")
+
+string dashPos = dashPosIn == "Top left" ? position.top_left : dashPosIn == "Bottom right" ? position.bottom_right : dashPosIn == "Bottom left" ? position.bottom_left : position.top_right
+var table dash = table.new(dashPos, 2, 28, bgcolor = color.new(#131722, 8), border_color = color.new(C_NEUT, 75), border_width = 1, frame_color = color.new(C_NEUT, 50), frame_width = 1)
+
+row(int r, string k, string v, color c) =>
+    table.cell(dash, 0, r, k, text_color = C_NEUT, text_size = size.small, text_halign = text.align_left)
+    table.cell(dash, 1, r, v, text_color = c, text_size = size.small, text_halign = text.align_right)
+
+trendTxt(bool bull, bool bear) => bull ? "Bullish" : bear ? "Bearish" : "Neutral"
+trendCol(bool bull, bool bear) => bull ? C_BULL : bear ? C_BEAR : C_NEUT
+pct(float v) => (v >= 0 ? "+" : "") + str.tostring(v, "#.##") + "%"
+
+if showDash and barstate.islast
+    bool eBull = e20 > e50 and e50 > e200
+    bool eBear = e20 < e50 and e50 < e200
+    bool mBull = mdH > 0 and mdC > mdE50
+    bool mBear = mdH < 0 and mdC < mdE50
+    bool jBull = mjC > mjE200 and mjE50 > mjE200
+    bool jBear = mjC < mjE200 and mjE50 < mjE200
+    float p    = strategy.position_size
+    float openR = p != 0 and riskPerUnit > 0 ? (p > 0 ? 1 : -1) * (close - entryPx) / riskPerUnit : na
+    float pf   = strategy.grossloss > 0 ? strategy.grossprofit / strategy.grossloss : na
+    string status = emergencyIn ? "EMERGENCY STOP" : weekLock ? "LOCKED (week)" : dayLock ? "LOCKED (day)" : consecLock ? "LOCKED (streak)" : tradesLock ? "Max trades reached" : coolLock ? "Cooldown" : killLock ? "Volatility block" : "Active"
+    row(0,  NAME + " v" + VERSION, syminfo.ticker + " · " + timeframe.period, C_TEXT)
+    row(1,  "Chart timeframe", timeframe.period == intendedTF ? "OK" : "Expected " + intendedTF, timeframe.period == intendedTF ? C_BULL : C_BEAR)
+    row(2,  "Entry TF trend", trendTxt(eBull, eBear), trendCol(eBull, eBear))
+    row(3,  "Confirm TF (" + midTF + ")", trendTxt(mBull, mBear), trendCol(mBull, mBear))
+    row(4,  "Major TF (" + majorTF + ")", trendTxt(jBull, jBear), trendCol(jBull, jBear))
+    row(5,  "Regime", regime, regime == "Trending up" ? C_BULL : regime == "Trending down" ? C_BEAR : C_NEUT)
+    row(6,  "Score long / short", str.tostring(scoreL) + " / " + str.tostring(scoreS), scoreL >= minScore ? C_BULL : scoreS >= minScore ? C_BEAR : C_TEXT)
+    row(7,  "Last signal", lastSignal, C_TEXT)
+    row(8,  "Position", p > 0 ? "LONG " + f_qty(p) : p < 0 ? "SHORT " + f_qty(-p) : pendingDir != 0 ? "Pending entry" : "Flat", p > 0 ? C_BULL : p < 0 ? C_BEAR : C_NEUT)
+    row(9,  "Entry", f_num(entryPx), C_TEXT)
+    row(10, "Stop-loss", p != 0 ? f_num(activeStop) : "—", C_BEAR)
+    row(11, "Take-profit", p != 0 ? f_num(planTP) : "—", C_BULL)
+    row(12, "Target R:R / open R", "1:" + str.tostring(rr) + " / " + (na(openR) ? "—" : str.tostring(openR, "#.##") + "R"), C_TEXT)
+    row(13, "Equity (simulated)", "$" + str.tostring(strategy.equity, "#.00"), C_TEXT)
+    row(14, "Risk per trade", str.tostring(riskPct) + "% ($" + str.tostring(strategy.equity * riskPct / 100, "#.00") + ")", C_TEXT)
+    row(15, "Entries today", str.tostring(tradesToday) + " / " + str.tostring(maxTradesDay), tradesLock ? C_BEAR : C_TEXT)
+    row(16, "Day P&L (limit -" + str.tostring(maxDayLoss) + "%)", pct(dayPnLPct), dayPnLPct >= 0 ? C_BULL : C_BEAR)
+    row(17, "Week P&L (limit -" + str.tostring(maxWeekLoss) + "%)", pct(weekPnLPct), weekPnLPct >= 0 ? C_BULL : C_BEAR)
+    row(18, "Loss streak", str.tostring(consecLoss) + " / " + str.tostring(maxConsec), consecLock ? C_BEAR : C_TEXT)
+    row(19, "Status", status, status == "Active" ? C_BULL : C_BEAR)
+    row(20, "Positions closed", str.tostring(nTrades), C_TEXT)
+    row(21, "Win rate", nTrades > 0 ? str.tostring(nWins * 100.0 / nTrades, "#.#") + "%" : "—", C_TEXT)
+    row(22, "Net profit", "$" + str.tostring(strategy.netprofit, "#.00"), strategy.netprofit >= 0 ? C_BULL : C_BEAR)
+    row(23, "Profit factor", na(pf) ? "—" : str.tostring(pf, "#.##"), na(pf) ? C_TEXT : pf >= 1.3 ? C_BULL : pf >= 1 ? C_NEUT : C_BEAR)
+    row(24, "Max drawdown (bar close)", str.tostring(maxDDpct, "#.##") + "%", maxDDpct <= 10 ? C_TEXT : C_BEAR)
+    float minStopPct = (entryFee + exitFeeSL + 2 * slip) / maxCostR * 100
+    row(25, "Min stop % (cost filter)", str.tostring(minStopPct, "#.##") + "%", C_TEXT)
+    row(26, "Setups blocked by cost", str.tostring(nCostBlocked), nCostBlocked > nTrades ? C_BEAR : C_TEXT)
+    row(27, "Backtest only", "not live results", C_NEUT)
+
+prevPos    := strategy.position_size
+prevClosed := strategy.closedtrades
