@@ -1,0 +1,83 @@
+//@version=6
+// Trend Bot — EMA crossover with RSI + trend filter, ATR stop-loss / take-profit.
+// Paste into TradingView's Pine Editor, click "Add to chart", then create an alert
+// on the strategy to send orders to a webhook (see README.md).
+// Not financial advice. Backtest and paper trade before risking real money.
+strategy("Trend Bot", overlay = true,
+     initial_capital = 10000,
+     default_qty_type = strategy.percent_of_equity, default_qty_value = 10,
+     commission_type = strategy.commission.percent, commission_value = 0.05,
+     slippage = 1, pyramiding = 0, process_orders_on_close = true)
+
+// ── Inputs ────────────────────────────────────────────────────────────────
+grpSig  = "Signals"
+fastLen = input.int(9,   "Fast EMA",          minval = 1, group = grpSig)
+slowLen = input.int(21,  "Slow EMA",          minval = 2, group = grpSig)
+trendLen= input.int(200, "Trend EMA (filter)", minval = 2, group = grpSig)
+useTrend= input.bool(true, "Only trade with the trend EMA", group = grpSig)
+rsiLen  = input.int(14,  "RSI length",        minval = 2, group = grpSig)
+rsiMaxL = input.float(70, "Max RSI to go long",  group = grpSig)
+rsiMinS = input.float(30, "Min RSI to go short", group = grpSig)
+
+grpRisk = "Risk"
+allowLong  = input.bool(true,  "Allow longs",  group = grpRisk)
+allowShort = input.bool(false, "Allow shorts", group = grpRisk)
+atrLen  = input.int(14,    "ATR length",            minval = 1, group = grpRisk)
+slMult  = input.float(1.5, "Stop-loss (x ATR)",     minval = 0.1, step = 0.1, group = grpRisk)
+tpMult  = input.float(3.0, "Take-profit (x ATR)",   minval = 0.1, step = 0.1, group = grpRisk)
+
+grpTime = "Backtest window"
+startT  = input.time(timestamp("2024-01-01 00:00"), "Start", group = grpTime)
+inWindow = time >= startT
+
+grpHook = "Webhook"
+hookTicker = input.string("", "Ticker override (blank = chart symbol)", group = grpHook)
+
+// ── Indicators ────────────────────────────────────────────────────────────
+fast  = ta.ema(close, fastLen)
+slow  = ta.ema(close, slowLen)
+trend = ta.ema(close, trendLen)
+rsi   = ta.rsi(close, rsiLen)
+atr   = ta.atr(atrLen)
+
+crossUp   = ta.crossover(fast, slow)
+crossDown = ta.crossunder(fast, slow)
+
+longOK  = allowLong  and crossUp   and rsi < rsiMaxL and (not useTrend or close > trend)
+shortOK = allowShort and crossDown and rsi > rsiMinS and (not useTrend or close < trend)
+
+// ── Webhook message (JSON) ────────────────────────────────────────────────
+sym = hookTicker == "" ? syminfo.ticker : hookTicker
+num(float v) => na(v) ? "null" : str.tostring(v, format.mintick)
+msg(string action, float sl, float tp) =>
+    '{"action":"' + action + '","ticker":"' + sym + '","price":' + num(close) +
+     ',"stop_loss":' + num(sl) + ',"take_profit":' + num(tp) +
+     ',"secret":"CHANGE_ME"}'
+
+// ── Orders ────────────────────────────────────────────────────────────────
+if inWindow and longOK and strategy.position_size <= 0
+    sl = close - atr * slMult
+    tp = close + atr * tpMult
+    strategy.entry("Long", strategy.long, alert_message = msg("buy", sl, tp))
+    strategy.exit("Long Exit", "Long", stop = sl, limit = tp,
+         alert_message = msg("close_long", sl, tp))
+
+if inWindow and shortOK and strategy.position_size >= 0
+    sl = close + atr * slMult
+    tp = close - atr * tpMult
+    strategy.entry("Short", strategy.short, alert_message = msg("sell", sl, tp))
+    strategy.exit("Short Exit", "Short", stop = sl, limit = tp,
+         alert_message = msg("close_short", sl, tp))
+
+// Opposite crossover closes an open trade early.
+if strategy.position_size > 0 and crossDown
+    strategy.close("Long", comment = "Cross exit", alert_message = msg("close_long", na, na))
+if strategy.position_size < 0 and crossUp
+    strategy.close("Short", comment = "Cross exit", alert_message = msg("close_short", na, na))
+
+// ── Plots ─────────────────────────────────────────────────────────────────
+plot(fast,  "Fast EMA",  color = color.new(color.teal, 0))
+plot(slow,  "Slow EMA",  color = color.new(color.orange, 0))
+plot(trend, "Trend EMA", color = color.new(color.gray, 30), linewidth = 2)
+plotshape(longOK  and inWindow, "Buy",  shape.triangleup,   location.belowbar, color.green, size = size.small)
+plotshape(shortOK and inWindow, "Sell", shape.triangledown, location.abovebar, color.red,   size = size.small)
