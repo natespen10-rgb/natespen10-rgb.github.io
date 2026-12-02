@@ -20,7 +20,7 @@ A small-account (under $500) crypto trading system. **Component A** is a Pine Sc
 ## Load the strategy (for Phase 4)
 1. Open the chart **KRAKEN:BTCUSD** at the **1-hour** timeframe. Kraken's USD pairs are more liquid than its USDT pairs; KRAKEN:BTCUSDT also works.
 2. Open Pine Editor, paste `pine/CryptoDayTrader.pine`, then click **Save** and **Add to chart**.
-3. In the strategy's **Properties** tab, check: initial capital 300, commission 0.8%, slippage 2 ticks, and Bar Magnifier on (it needs a paid plan).
+3. In the strategy's **Properties** tab, check: initial capital 300, commission 0.8%, slippage 2 ticks. Bar Magnifier is off by default because it needs TradingView Premium.
 
 ## Settings that must match your exchange
 | Setting | Where | Kraken value to check |
